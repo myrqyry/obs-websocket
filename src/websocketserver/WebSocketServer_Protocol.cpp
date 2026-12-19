@@ -268,7 +268,7 @@ void WebSocketServer::ProcessMessage(SessionPtr session, WebSocketServer::Proces
 		}
 
 		if (payloadData.contains("variables") && !payloadData["variables"].is_null()) {
-			if (!payloadData.is_object()) {
+			if (!payloadData["variables"].is_object()) {
 				ret.closeCode = WebSocketCloseCode::InvalidDataFieldType;
 				ret.closeReason = "Your `variables` is not an object.";
 				return;

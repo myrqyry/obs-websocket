@@ -47,11 +47,17 @@ struct SerialFrameBatch {
 struct ParallelBatchResults {
 	RequestHandler &requestHandler;
 	std::vector<RequestResult> results;
+	size_t remaining;
 
 	std::mutex conditionMutex;
 	std::condition_variable condition;
 
-	ParallelBatchResults(RequestHandler &requestHandler) : requestHandler(requestHandler) {}
+	ParallelBatchResults(RequestHandler &requestHandler, size_t requestCount)
+		: requestHandler(requestHandler),
+		  results(requestCount),
+		  remaining(requestCount)
+	{
+	}
 };
 
 // `{"inputName": "inputNameVariable"}` is essentially `inputName = inputNameVariable`
@@ -203,30 +209,27 @@ RequestBatchHandler::ProcessRequestBatch(QThreadPool &threadPool, SessionPtr ses
 
 		return serialFrameBatch.results;
 	} else if (executionType == RequestBatchExecutionType::Parallel) {
-		ParallelBatchResults parallelResults(requestHandler);
+		ParallelBatchResults parallelResults(requestHandler, requests.size());
 
-		// Acquire the lock early to prevent the batch from finishing before we're ready
+		// Requests may finish out of order. Keep results in input order so
+		// the protocol layer pairs each result with the correct request ID.
 		std::unique_lock<std::mutex> lock(parallelResults.conditionMutex);
+		for (size_t i = 0; i < requests.size(); ++i) {
+			threadPool.start(Utils::Compat::CreateFunctionRunnable([&parallelResults, &requests, i]() {
+				RequestResult requestResult = parallelResults.requestHandler.ProcessRequest(requests[i]);
 
-		// Submit each request as a task to the thread pool to be processed ASAP
-		for (auto &request : requests) {
-			threadPool.start(Utils::Compat::CreateFunctionRunnable([&parallelResults, &request]() {
-				RequestResult requestResult = parallelResults.requestHandler.ProcessRequest(request);
-
-				std::unique_lock<std::mutex> lock(parallelResults.conditionMutex);
-				parallelResults.results.push_back(requestResult);
-				lock.unlock();
-				parallelResults.condition.notify_one();
+				std::lock_guard<std::mutex> lock(parallelResults.conditionMutex);
+				parallelResults.results[i] = std::move(requestResult);
+				// Notify under the lock so the waiter cannot destroy batch state
+				// while the last worker is still using the condition variable.
+				if (--parallelResults.remaining == 0)
+					parallelResults.condition.notify_one();
 			}));
 		}
 
-		// Wait for the last request to finish processing
-		size_t requestCount = requests.size();
-		parallelResults.condition.wait(lock, [&parallelResults, requestCount] {
-			return parallelResults.results.size() == requestCount;
-		});
+		parallelResults.condition.wait(lock, [&parallelResults] { return parallelResults.remaining == 0; });
 
-		return parallelResults.results;
+		return std::move(parallelResults.results);
 	}
 
 	// Return empty vector if not a batch somehow
