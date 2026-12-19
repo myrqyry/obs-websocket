@@ -69,8 +69,8 @@ RequestResult RequestHandler::GetSceneList(const Request &request)
 	} else { // Non-main canvas, which only has an unordered array of scenes
 		responseData["currentProgramSceneName"] = nullptr;
 		responseData["currentProgramSceneUuid"] = nullptr;
-		responseData["currentProgramSceneName"] = nullptr;
-		responseData["currentProgramSceneUuid"] = nullptr;
+		responseData["currentPreviewSceneName"] = nullptr;
+		responseData["currentPreviewSceneUuid"] = nullptr;
 		responseData["scenes"] = Utils::Obs::ArrayHelper::GetCanvasSceneList(canvas);
 	}
 
