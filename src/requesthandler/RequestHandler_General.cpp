@@ -145,6 +145,69 @@ RequestResult RequestHandler::BroadcastCustomEvent(const Request &request)
 }
 
 /**
+ * Gets an array of all vendors registered with obs-websocket.
+ *
+ * @responseField vendors | Array<String> | Array of registered vendor names
+ *
+ * @requestType GetVendorList
+ * @complexity 2
+ * @rpcVersion -1
+ * @initialVersion 5.8.0
+ * @category general
+ * @api requests
+ */
+RequestResult RequestHandler::GetVendorList(const Request &)
+{
+	auto webSocketApi = GetWebSocketApi();
+	if (!webSocketApi)
+		return RequestResult::Error(RequestStatus::RequestProcessingFailed,
+					    "Unable to list vendors due to internal error.");
+
+	json responseData;
+	responseData["vendors"] = webSocketApi->GetVendorList();
+	return RequestResult::Success(responseData);
+}
+
+/**
+ * Gets an array of request types registered by a vendor.
+ *
+ * @requestField vendorName | String | Name of the vendor to query
+ *
+ * @responseField vendorName | String        | Echoed vendor name
+ * @responseField requests   | Array<String> | Array of registered request types for the vendor
+ *
+ * @requestType GetVendorRequestList
+ * @complexity 2
+ * @rpcVersion -1
+ * @initialVersion 5.8.0
+ * @category general
+ * @api requests
+ */
+RequestResult RequestHandler::GetVendorRequestList(const Request &request)
+{
+	RequestStatus::RequestStatus statusCode;
+	std::string comment;
+	if (!request.ValidateString("vendorName", statusCode, comment))
+		return RequestResult::Error(statusCode, comment);
+
+	std::string vendorName = request.RequestData["vendorName"];
+
+	auto webSocketApi = GetWebSocketApi();
+	if (!webSocketApi)
+		return RequestResult::Error(RequestStatus::RequestProcessingFailed,
+					    "Unable to list vendor requests due to internal error.");
+
+	std::vector<std::string> requests;
+	if (!webSocketApi->GetVendorRequestList(vendorName, requests))
+		return RequestResult::Error(RequestStatus::ResourceNotFound, "No vendor was found by that name.");
+
+	json responseData;
+	responseData["vendorName"] = vendorName;
+	responseData["requests"] = requests;
+	return RequestResult::Success(responseData);
+}
+
+/**
  * Call a request registered to a vendor.
  *
  * A vendor is a unique name registered by a third-party plugin or script, which allows for custom requests and events to be added to obs-websocket.

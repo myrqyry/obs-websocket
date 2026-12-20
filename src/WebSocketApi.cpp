@@ -130,6 +130,38 @@ enum WebSocketApi::RequestReturnCode WebSocketApi::PerformVendorRequest(std::str
 	return RequestReturnCode::Normal;
 }
 
+std::vector<std::string> WebSocketApi::GetVendorList()
+{
+	std::shared_lock l(_mutex);
+
+	std::vector<std::string> vendors;
+	vendors.reserve(_vendors.size());
+	for (const auto &[name, _] : _vendors)
+		vendors.push_back(name);
+
+	return vendors;
+}
+
+bool WebSocketApi::GetVendorRequestList(const std::string &vendorName, std::vector<std::string> &requests)
+{
+	std::shared_lock l(_mutex);
+
+	auto it = _vendors.find(vendorName);
+	if (it == _vendors.end() || !it->second)
+		return false;
+
+	Vendor *v = it->second;
+	l.unlock();
+
+	std::shared_lock v_l(v->_mutex);
+	requests.clear();
+	requests.reserve(v->_requests.size());
+	for (const auto &[reqType, _] : v->_requests)
+		requests.push_back(reqType);
+
+	return true;
+}
+
 void WebSocketApi::get_ph_cb(void *priv_data, calldata_t *cd)
 {
 	auto c = static_cast<WebSocketApi *>(priv_data);
@@ -172,8 +204,18 @@ void WebSocketApi::call_request(void *priv_data, calldata_t *cd)
 		RETURN_FAILURE();
 
 	json requestData;
-	if (request_data)
-		requestData = json::parse(request_data);
+	if (request_data) {
+		try {
+			requestData = json::parse(request_data);
+		} catch (const json::parse_error &e) {
+			blog(LOG_WARNING, "[WebSocketApi::call_request] Failed to parse `request_data` for %s: %s",
+			     request_type, e.what());
+			response->status_code = (unsigned int)RequestStatus::InvalidRequestField;
+			response->comment = bstrdup("Unable to parse `request_data` as JSON.");
+			calldata_set_ptr(cd, "response", response);
+			RETURN_FAILURE();
+		}
+	}
 
 	RequestHandler requestHandler;
 	Request request(request_type, requestData);

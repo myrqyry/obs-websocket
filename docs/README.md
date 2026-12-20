@@ -138,3 +138,13 @@ Example code comment:
  * @api requests
  */
 ```
+
+## Vendor API & Linux Verification
+
+- `GetVendorList` returns `vendors` (`Array<String>`), the list of registered vendor names in `WebSocketApi`.
+- `GetVendorRequestList` accepts `vendorName` (`String`) and returns `vendorName` (`String`) and `requests` (`Array<String>`), or `ResourceNotFound` when the vendor is not registered.
+- `WebSocketApi::call_request` parses `request_data` safely and returns `obs_websocket_request_response` with `status_code` set to `InvalidRequestField` and a non-empty `comment` on malformed JSON.
+- `WebSocketApi::GetVendorList` and `WebSocketApi::GetVendorRequestList` acquire shared locks across the vendor map and per-vendor request maps.
+- `RequestBatchHandler` validates batch variable objects and keeps parallel batch results aligned with their input indices.
+- Scene listing and removal handlers preserve secondary-canvas inventories and enforce last-main-scene guards.
+- `tests/run-vendor-api-linux.sh` resolves `obs-frontend-api` / `libobs-frontend-api` via `pkg-config` (with a `-lobs-frontend-api` fallback), strips C-only `-std=*` and `-Werror` flags from `frontend_cflags`, links `Qt6Core`/`Qt6Gui`/`Qt6Widgets` with `-DPLUGIN_TESTS`, and executes `tests/vendor-api` under `xvfb-run`.

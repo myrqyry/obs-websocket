@@ -23,11 +23,33 @@ It is **highly recommended** to keep obs-websocket protected with a password aga
 
 (Psst. You can use `--websocket_port`(value), `--websocket_password`(value), `--websocket_debug`(flag) and `--websocket_ipv4_only`(flag) on the command line to override the configured values.)
 
+### Capabilities & Protocol Highlights
+
+- **Vendor Introspection & Safe Proc Calls:** Registered vendors and their request types are discoverable through `GetVendorList` and `GetVendorRequestList`, complementing `CallVendorRequest`. `WebSocketApi::call_request` validates `request_data` JSON and returns `RequestStatus::InvalidRequestField` with a descriptive comment when parsing fails.
+- **Request Batching & Ordering:** Serial, frame-synced, and parallel request batches validate variable containers as objects and preserve request-indexed result ordering on parallel execution.
+- **Multi-Canvas Scene Safeguards:** Scene listings include multi-canvas inventories, and removal guards prevent deleting the final main scene (`603`).
+- **Standalone Linux Test Runners:** Targeted harnesses under `tests/` (`run-scene-requests-linux.sh`, `run-parallel-batch-linux.sh`, and `run-vendor-api-linux.sh`) compile and verify scene requests, parallel batch ordering, and vendor API error handling against `libobs`, `obs-frontend-api`, and `Qt6`.
+
 ### Possible use cases
 
 - Remote control OBS from a phone or tablet on the same local network
 - Change your stream overlay/graphics based on the current scene
 - Automate scene switching with a third-party program (e.g. : auto-pilot, foot pedal, ...)
+
+### Capabilities and architecture
+
+- **WebSocket RPC and PubSub events:** Control scenes, scene items, inputs, filters, transitions, outputs, canvases, and request batches over JSON or MsgPack.
+- **Vendor discovery and safe proc calls:** Enumerate registered vendors with `GetVendorList`, inspect per-vendor request types with `GetVendorRequestList`, and invoke vendor requests through `CallVendorRequest`. `WebSocketApi::call_request` validates JSON payloads and returns `RequestStatus::InvalidRequestField` with a descriptive comment when parsing fails, while `WebSocketApi::GetVendorList` and `WebSocketApi::GetVendorRequestList` acquire shared locks across vendor and request registries.
+- **Batch execution and ordering:** Execute serial, frame-synced, or parallel request batches via `RequestBatchHandler`. Batch variable containers are validated as objects, and parallel batch responses preserve request-indexed ordering.
+- **Multi-canvas scene safeguards:** Scene listing and removal handlers preserve secondary-canvas scene inventories and enforce last-main-scene removal guards (`603`).
+
+### Linux test runners
+
+Standalone Linux test scripts compile targeted slices against `libobs`, `obs-frontend-api`, and `Qt6`:
+
+- `tests/run-scene-requests-linux.sh` — scene listing, canvas filtering, and last-main-scene guard verification (`tests/scene-requests.cpp`).
+- `tests/run-parallel-batch-linux.sh` — parallel batch response ordering and variable validation (`tests/parallel-batch.cpp`).
+- `tests/run-vendor-api-linux.sh` — `WebSocketApi::call_request` malformed-JSON handling, `GetVendorList`, and `GetVendorRequestList` verification (`tests/vendor-api.cpp`), filtering C-only flags (`-std=*`, `-Werror`) out of `frontend_cflags` and compiling with `-DPLUGIN_TESTS`.
 
 ### Client software
 

@@ -51,6 +51,8 @@ public:
 	void SetObsReady(bool ready) { _obsReady = ready; }
 	enum RequestReturnCode PerformVendorRequest(std::string vendorName, std::string requestName, obs_data_t *requestData,
 						    obs_data_t *responseData);
+	std::vector<std::string> GetVendorList();
+	bool GetVendorRequestList(const std::string &vendorName, std::vector<std::string> &requests);
 
 	// Callback for when a vendor emits an event
 	typedef std::function<void(std::string, std::string, obs_data_t *)> VendorEventCallback;

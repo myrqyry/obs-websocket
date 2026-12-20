@@ -28,6 +28,8 @@ const std::unordered_map<std::string, RequestMethodHandler> RequestHandler::_han
 	{"GetVersion", &RequestHandler::GetVersion},
 	{"GetStats", &RequestHandler::GetStats},
 	{"BroadcastCustomEvent", &RequestHandler::BroadcastCustomEvent},
+	{"GetVendorList", &RequestHandler::GetVendorList},
+	{"GetVendorRequestList", &RequestHandler::GetVendorRequestList},
 	{"CallVendorRequest", &RequestHandler::CallVendorRequest},
 	{"GetHotkeyList", &RequestHandler::GetHotkeyList},
 	{"TriggerHotkeyByName", &RequestHandler::TriggerHotkeyByName},
