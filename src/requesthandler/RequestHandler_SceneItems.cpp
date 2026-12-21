@@ -285,7 +285,7 @@ RequestResult RequestHandler::DuplicateSceneItem(const Request &request)
 
 	// Get destination scene
 	obs_scene_t *destinationScene;
-	if (request.Contains("destinationSceneName")) {
+	if (request.Contains("destinationSceneName") || request.Contains("destinationSceneUuid")) {
 		OBSSourceAutoRelease destinationSceneSource = request.AcquireSource("destinationCanvasUuid", "destinationSceneName",
 										"destinationSceneUuid", statusCode, comment);
 		if (!destinationSceneSource)

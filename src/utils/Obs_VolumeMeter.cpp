@@ -29,7 +29,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 Utils::Obs::VolumeMeter::Meter::Meter(obs_source_t *input)
 	: PeakMeterType(SAMPLE_PEAK_METER),
 	  _input(obs_source_get_weak_source(input)),
+	  _muted(false),
 	  _channels(0),
+	  _magnitude{},
+	  _peak{},
+	  _previousSamples{},
 	  _lastUpdate(0),
 	  _volume(obs_source_get_volume(input))
 {
@@ -203,13 +207,17 @@ void Utils::Obs::VolumeMeter::Meter::ProcessMagnitude(const struct audio_data *d
 		if (!samples)
 			continue;
 
-		float sum = 0.0;
-		for (size_t i = 0; i < sampleCount; i++) {
-			float sample = samples[i];
-			sum += sample * sample;
-		}
+		if (sampleCount == 0) {
+			_magnitude[channelNumber] = 0.0f;
+		} else {
+			float sum = 0.0;
+			for (size_t i = 0; i < sampleCount; i++) {
+				float sample = samples[i];
+				sum += sample * sample;
+			}
 
-		_magnitude[channelNumber] = std::sqrt(sum / sampleCount);
+			_magnitude[channelNumber] = std::sqrt(sum / sampleCount);
+		}
 
 		channelNumber++;
 	}

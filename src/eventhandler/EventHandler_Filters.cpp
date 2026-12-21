@@ -156,8 +156,13 @@ void EventHandler::HandleSourceFilterNameChanged(void *param, calldata_t *data)
 	if (!filter)
 		return;
 
+	// Not OBSSourceAutoRelease as get_parent doesn't increment refcount
+	obs_source_t *source = obs_filter_get_parent(filter);
+	if (!source)
+		return;
+
 	json eventData;
-	eventData["sourceName"] = obs_source_get_name(obs_filter_get_parent(filter));
+	eventData["sourceName"] = obs_source_get_name(source);
 	eventData["oldFilterName"] = calldata_string(data, "prev_name");
 	eventData["filterName"] = calldata_string(data, "new_name");
 	eventHandler->BroadcastEvent(EventSubscription::Filters, "SourceFilterNameChanged", eventData);
@@ -180,10 +185,15 @@ void EventHandler::HandleSourceFilterNameChanged(void *param, calldata_t *data)
  */
 void EventHandler::HandleSourceFilterSettingsChanged(obs_source_t *source)
 {
+	// Not OBSSourceAutoRelease as get_parent doesn't increment refcount
+	obs_source_t *parent = obs_filter_get_parent(source);
+	if (!parent)
+		return;
+
 	OBSDataAutoRelease filterSettings = obs_source_get_settings(source);
 
 	json eventData;
-	eventData["sourceName"] = obs_source_get_name(obs_filter_get_parent(source));
+	eventData["sourceName"] = obs_source_get_name(parent);
 	eventData["filterName"] = obs_source_get_name(source);
 	eventData["filterSettings"] = Utils::Json::ObsDataToJson(filterSettings);
 	BroadcastEvent(EventSubscription::Filters, "SourceFilterSettingsChanged", eventData);
