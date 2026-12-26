@@ -52,6 +52,7 @@ static bool _serverOffBySafeMode = false;
 void OnWebSocketApiVendorEvent(std::string vendorName, std::string eventType, obs_data_t *obsEventData);
 void OnEvent(uint64_t requiredIntent, std::string eventType, json eventData, uint8_t rpcVersion);
 void OnObsReady(bool ready);
+void CleanupScreenshotSurfacePool();
 
 bool obs_module_load(void)
 {
@@ -155,6 +156,9 @@ void obs_module_unload(void)
 
 	// Release the config manager
 	_config = nullptr;
+
+	// Release any pooled screenshot GPU surfaces
+	CleanupScreenshotSurfacePool();
 
 	// Destroy the cpu stats
 	os_cpu_usage_info_destroy(_cpuUsageInfo);

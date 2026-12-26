@@ -17,6 +17,8 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
+#include <array>
+#include <mutex>
 #include <QBuffer>
 #include <QImageWriter>
 #include <QFileInfo>
@@ -25,11 +27,96 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "RequestHandler.h"
 
+namespace {
+	struct PooledSurfaceEntry {
+		uint32_t width = 0;
+		uint32_t height = 0;
+		gs_texrender_t *texRender = nullptr;
+		gs_stagesurf_t *stageSurface = nullptr;
+		uint64_t lastUsedTick = 0;
+	};
+
+	std::mutex g_screenshotPoolMutex;
+	std::array<PooledSurfaceEntry, 4> g_screenshotPool{};
+	uint64_t g_screenshotTick = 0;
+
+	void AcquirePooledSurfaces(uint32_t width, uint32_t height, gs_texrender_t *&texRender, gs_stagesurf_t *&stageSurface)
+	{
+		std::lock_guard<std::mutex> lock(g_screenshotPoolMutex);
+		++g_screenshotTick;
+
+		PooledSurfaceEntry *evictTarget = &g_screenshotPool[0];
+		for (auto &entry : g_screenshotPool) {
+			if (entry.width == width && entry.height == height && entry.texRender && entry.stageSurface) {
+				entry.lastUsedTick = g_screenshotTick;
+				texRender = entry.texRender;
+				stageSurface = entry.stageSurface;
+				return;
+			}
+			if (entry.lastUsedTick < evictTarget->lastUsedTick)
+				evictTarget = &entry;
+		}
+
+		if (evictTarget->stageSurface)
+			gs_stagesurface_destroy(evictTarget->stageSurface);
+		if (evictTarget->texRender)
+			gs_texrender_destroy(evictTarget->texRender);
+
+		evictTarget->width = width;
+		evictTarget->height = height;
+		evictTarget->texRender = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+		evictTarget->stageSurface = gs_stagesurface_create(width, height, GS_RGBA);
+		evictTarget->lastUsedTick = g_screenshotTick;
+
+		texRender = evictTarget->texRender;
+		stageSurface = evictTarget->stageSurface;
+	}
+} // namespace
+
+void CleanupScreenshotSurfacePool()
+{
+	{
+		std::lock_guard<std::mutex> lock(g_screenshotPoolMutex);
+		bool hasSurfaces = false;
+		for (const auto &entry : g_screenshotPool) {
+			if (entry.stageSurface || entry.texRender) {
+				hasSurfaces = true;
+				break;
+			}
+		}
+		if (!hasSurfaces)
+			return;
+	}
+	obs_enter_graphics();
+	std::lock_guard<std::mutex> lock(g_screenshotPoolMutex);
+	for (auto &entry : g_screenshotPool) {
+		if (entry.stageSurface) {
+			gs_stagesurface_destroy(entry.stageSurface);
+			entry.stageSurface = nullptr;
+		}
+		if (entry.texRender) {
+			gs_texrender_destroy(entry.texRender);
+			entry.texRender = nullptr;
+		}
+		entry.width = 0;
+		entry.height = 0;
+		entry.lastUsedTick = 0;
+	}
+	obs_leave_graphics();
+}
+
 QImage TakeSourceScreenshot(obs_source_t *source, bool &success, uint32_t requestedWidth = 0, uint32_t requestedHeight = 0)
 {
+	success = false;
+	if (!source)
+		return QImage();
+
 	// Get info about the requested source
 	const uint32_t sourceWidth = obs_source_get_width(source);
 	const uint32_t sourceHeight = obs_source_get_height(source);
+	if (sourceWidth == 0 || sourceHeight == 0)
+		return QImage();
+
 	const double sourceAspectRatio = ((double)sourceWidth / (double)sourceHeight);
 
 	uint32_t imgWidth = sourceWidth;
@@ -51,8 +138,13 @@ QImage TakeSourceScreenshot(obs_source_t *source, bool &success, uint32_t reques
 			imgWidth = ((double)imgHeight * sourceAspectRatio);
 	}
 
+	if (imgWidth == 0 || imgHeight == 0)
+		return QImage();
+
 	// Create final image texture
 	QImage ret(imgWidth, imgHeight, QImage::Format::Format_RGBA8888);
+	if (ret.isNull())
+		return QImage();
 	ret.fill(0);
 
 	// Video image buffer
@@ -62,41 +154,42 @@ QImage TakeSourceScreenshot(obs_source_t *source, bool &success, uint32_t reques
 	// Enter graphics context
 	obs_enter_graphics();
 
-	gs_texrender_t *texRender = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
-	gs_stagesurf_t *stageSurface = gs_stagesurface_create(imgWidth, imgHeight, GS_RGBA);
+	gs_texrender_t *texRender = nullptr;
+	gs_stagesurf_t *stageSurface = nullptr;
+	AcquirePooledSurfaces(imgWidth, imgHeight, texRender, stageSurface);
 
-	success = false;
-	gs_texrender_reset(texRender);
-	if (gs_texrender_begin(texRender, imgWidth, imgHeight)) {
-		vec4 background;
-		vec4_zero(&background);
+	if (texRender && stageSurface) {
+		gs_texrender_reset(texRender);
+		if (gs_texrender_begin(texRender, imgWidth, imgHeight)) {
+			vec4 background;
+			vec4_zero(&background);
 
-		gs_clear(GS_CLEAR_COLOR, &background, 0.0f, 0);
-		gs_ortho(0.0f, (float)sourceWidth, 0.0f, (float)sourceHeight, -100.0f, 100.0f);
+			gs_clear(GS_CLEAR_COLOR, &background, 0.0f, 0);
+			gs_ortho(0.0f, (float)sourceWidth, 0.0f, (float)sourceHeight, -100.0f, 100.0f);
 
-		gs_blend_state_push();
-		gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+			gs_blend_state_push();
+			gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
 
-		obs_source_inc_showing(source);
-		obs_source_video_render(source);
-		obs_source_dec_showing(source);
+			obs_source_inc_showing(source);
+			obs_source_video_render(source);
+			obs_source_dec_showing(source);
 
-		gs_blend_state_pop();
-		gs_texrender_end(texRender);
+			gs_blend_state_pop();
+			gs_texrender_end(texRender);
 
-		gs_stage_texture(stageSurface, gs_texrender_get_texture(texRender));
-		if (gs_stagesurface_map(stageSurface, &videoData, &videoLinesize)) {
-			int lineSize = ret.bytesPerLine();
-			for (uint y = 0; y < imgHeight; y++) {
-				memcpy(ret.scanLine(y), videoData + (y * videoLinesize), lineSize);
+			gs_stage_texture(stageSurface, gs_texrender_get_texture(texRender));
+			if (gs_stagesurface_map(stageSurface, &videoData, &videoLinesize)) {
+				int lineSize = ret.bytesPerLine();
+				if (videoData && videoLinesize >= static_cast<uint32_t>(lineSize)) {
+					for (uint y = 0; y < imgHeight; y++)
+						memcpy(ret.scanLine(y), videoData + (static_cast<size_t>(y) * videoLinesize),
+						       lineSize);
+					success = true;
+				}
+				gs_stagesurface_unmap(stageSurface);
 			}
-			gs_stagesurface_unmap(stageSurface);
-			success = true;
 		}
 	}
-
-	gs_stagesurface_destroy(stageSurface);
-	gs_texrender_destroy(texRender);
 
 	obs_leave_graphics();
 

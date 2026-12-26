@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
+#include "AuthRateLimiter.h"
 #include <mutex>
 #include <QObject>
 #include <QThreadPool>
@@ -94,6 +95,8 @@ private:
 
 	std::string _authenticationSecret;
 	std::string _authenticationSalt;
+
+	AuthRateLimiter _authRateLimiter;
 
 	std::mutex _sessionMutex;
 	std::map<websocketpp::connection_hdl, SessionPtr, std::owner_less<websocketpp::connection_hdl>> _sessions;

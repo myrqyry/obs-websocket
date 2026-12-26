@@ -100,6 +100,8 @@ namespace Utils {
 		json ObsDataToJson(obs_data_t *d, bool includeDefault = false);
 		bool GetJsonFileContent(std::string fileName, json &content);
 		bool SetJsonFileContent(std::string fileName, const json &content, bool makeDirs = true);
+		json GetPersistentSlot(const std::string &path, const std::string &slot);
+		bool SetPersistentSlot(const std::string &path, const std::string &slot, const json &value);
 		static inline bool Contains(const json &j, std::string key)
 		{
 			return j.contains(key) && !j[key].is_null();

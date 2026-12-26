@@ -97,19 +97,28 @@ void WebSocketServer::ProcessMessage(SessionPtr session, WebSocketServer::Proces
 		}
 
 		if (session->AuthenticationRequired()) {
+			const auto now = std::chrono::steady_clock::now();
+			if (_authRateLimiter.IsAuthRateLimited(session->RemoteAddress(), now)) {
+				ret.closeCode = WebSocketCloseCode::AuthenticationFailed;
+				ret.closeReason = "Too many authentication attempts. Try again later.";
+				return;
+			}
 			if (!payloadData.contains("authentication")) {
+				_authRateLimiter.RecordAuthFailure(session->RemoteAddress(), now);
 				ret.closeCode = WebSocketCloseCode::AuthenticationFailed;
 				ret.closeReason =
 					"Your payload's data is missing an `authentication` string, however authentication is required.";
 				return;
 			}
 			if (!payloadData["authentication"].is_string()) {
+				_authRateLimiter.RecordAuthFailure(session->RemoteAddress(), now);
 				ret.closeCode = WebSocketCloseCode::AuthenticationFailed;
 				ret.closeReason = "Your `authentication` field is not a string.";
 				return;
 			}
 			if (!Utils::Crypto::CheckAuthenticationString(session->Secret(), session->Challenge(),
 								      payloadData["authentication"])) {
+				_authRateLimiter.RecordAuthFailure(session->RemoteAddress(), now);
 				auto conf = GetConfig();
 				if (conf && conf->AlertsEnabled) {
 					QString title = obs_module_text("OBSWebSocket.TrayNotification.AuthenticationFailed.Title");
@@ -122,6 +131,7 @@ void WebSocketServer::ProcessMessage(SessionPtr session, WebSocketServer::Proces
 				ret.closeReason = "Authentication failed.";
 				return;
 			}
+			_authRateLimiter.ClearAuthFailures(session->RemoteAddress());
 		}
 
 		if (!payloadData.contains("rpcVersion")) {
@@ -171,17 +181,17 @@ void WebSocketServer::ProcessMessage(SessionPtr session, WebSocketServer::Proces
 	case WebSocketOpCode::Reidentify: { // Reidentify
 		std::unique_lock<std::mutex> sessionLock(session->OperationMutex);
 
-		// Announce unsubscribe
-		if (_clientSubscriptionCallback)
-			_clientSubscriptionCallback(false, session->EventSubscriptions());
+		uint64_t oldSubscriptions = session->EventSubscriptions();
 
 		SetSessionParameters(session, ret, payloadData);
 		if (ret.closeCode != WebSocketCloseCode::DontClose)
 			return;
 
-		// Announce subscribe
-		if (_clientSubscriptionCallback)
+		// Announce unsubscribe/subscribe
+		if (_clientSubscriptionCallback) {
+			_clientSubscriptionCallback(false, oldSubscriptions);
 			_clientSubscriptionCallback(true, session->EventSubscriptions());
+		}
 
 		ret.result["op"] = WebSocketOpCode::Identified;
 		ret.result["d"]["negotiatedRpcVersion"] = session->RpcVersion();
@@ -325,11 +335,13 @@ void WebSocketServer::ProcessMessage(SessionPtr session, WebSocketServer::Proces
 		} else {
 			// I lowkey hate this, but whatever
 			if (haltOnFailure) {
-				resultsVector.emplace_back(RequestStatus::NotReady, "OBS is not ready to perform the request.");
+				if (!requests.empty())
+					resultsVector.push_back(RequestResult::Error(RequestStatus::NotReady,
+										     "OBS is not ready to perform the request."));
 			} else {
 				for (size_t i = 0; i < requests.size(); i++)
-					resultsVector.emplace_back(RequestStatus::NotReady,
-								   "OBS is not ready to perform the request.");
+					resultsVector.push_back(RequestResult::Error(RequestStatus::NotReady,
+										     "OBS is not ready to perform the request."));
 			}
 		}
 

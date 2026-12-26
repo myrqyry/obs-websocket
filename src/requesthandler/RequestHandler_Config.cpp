@@ -58,13 +58,7 @@ RequestResult RequestHandler::GetPersistentData(const Request &request)
 		return RequestResult::Error(RequestStatus::ResourceNotFound,
 					    "You have specified an invalid persistent data realm.");
 
-	json responseData;
-	json persistentData;
-	if (Utils::Json::GetJsonFileContent(persistentDataPath, persistentData) && persistentData.contains(slotName))
-		responseData["slotValue"] = persistentData[slotName];
-	else
-		responseData["slotValue"] = nullptr;
-
+	json responseData = {{"slotValue", Utils::Json::GetPersistentSlot(persistentDataPath, slotName)}};
 	return RequestResult::Success(responseData);
 }
 
@@ -103,10 +97,7 @@ RequestResult RequestHandler::SetPersistentData(const Request &request)
 		return RequestResult::Error(RequestStatus::ResourceNotFound,
 					    "You have specified an invalid persistent data realm.");
 
-	json persistentData;
-	Utils::Json::GetJsonFileContent(persistentDataPath, persistentData);
-	persistentData[slotName] = slotValue;
-	if (!Utils::Json::SetJsonFileContent(persistentDataPath, persistentData))
+	if (!Utils::Json::SetPersistentSlot(persistentDataPath, slotName, slotValue))
 		return RequestResult::Error(RequestStatus::RequestProcessingFailed,
 					    "Unable to write persistent data. No permissions?");
 

@@ -18,6 +18,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
 #include <fstream>
+#include <mutex>
+#include <QSaveFile>
 
 #include "Json.h"
 #include "plugin-macros.generated.h"
@@ -211,14 +213,44 @@ bool Utils::Json::SetJsonFileContent(std::string fileName, const json &content, 
 		}
 	}
 
-	std::ofstream f(jsonFilePath);
-	if (!f.is_open()) {
+	QSaveFile file(QString::fromStdString(fileName));
+	file.setDirectWriteFallback(false);
+	if (!file.open(QIODevice::WriteOnly)) {
 		blog(LOG_ERROR, "[Utils::Json::SetJsonFileContent] Failed to open file `%s` for writing", fileName.c_str());
 		return false;
 	}
-
-	// Set indent to 2 spaces, then dump content
-	f << std::setw(2) << content;
-
+	const auto bytes = content.dump(2);
+	if (file.write(bytes.data(), static_cast<qint64>(bytes.size())) != static_cast<qint64>(bytes.size())) {
+		file.cancelWriting();
+		blog(LOG_ERROR, "[Utils::Json::SetJsonFileContent] Failed to write file `%s`", fileName.c_str());
+		return false;
+	}
+	if (!file.commit()) {
+		blog(LOG_ERROR, "[Utils::Json::SetJsonFileContent] Failed to commit file `%s`", fileName.c_str());
+		return false;
+	}
 	return true;
+}
+
+namespace {
+	std::mutex persistentDataMutex;
+}
+
+json Utils::Json::GetPersistentSlot(const std::string &path, const std::string &slot)
+{
+	std::lock_guard<std::mutex> lock(persistentDataMutex);
+	json root;
+	if (GetJsonFileContent(path, root) && root.contains(slot))
+		return root[slot];
+	return nullptr;
+}
+
+bool Utils::Json::SetPersistentSlot(const std::string &path, const std::string &slot, const json &value)
+{
+	std::lock_guard<std::mutex> lock(persistentDataMutex);
+	json root;
+	if (!GetJsonFileContent(path, root) || !root.is_object())
+		root = json::object();
+	root[slot] = value;
+	return SetJsonFileContent(path, root);
 }

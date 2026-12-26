@@ -96,9 +96,11 @@ void WebSocketApi::BroadcastEvent(uint64_t requiredIntent, const std::string &ev
 	if (rpcVersion && rpcVersion != CURRENT_RPC_VERSION)
 		return;
 
-	std::string eventDataString = eventData.dump();
-
 	std::shared_lock l(_mutex);
+	if (_eventCallbacks.empty())
+		return;
+
+	std::string eventDataString = eventData.dump();
 
 	for (auto &cb : _eventCallbacks)
 		cb.callback(requiredIntent, eventType.c_str(), eventDataString.c_str(), cb.priv_data);

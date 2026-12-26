@@ -49,6 +49,7 @@ target_sources(
 target_sources(
   obs-websocket
   PRIVATE # cmake-format: sortable
+          src/websocketserver/AuthRateLimiter.h
           src/websocketserver/rpc/WebSocketSession.h
           src/websocketserver/types/WebSocketCloseCode.h
           src/websocketserver/types/WebSocketOpCode.h

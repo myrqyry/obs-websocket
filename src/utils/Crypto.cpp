@@ -68,7 +68,14 @@ bool Utils::Crypto::CheckAuthenticationString(std::string secret, std::string ch
 	// Encode the SHA256 hash to Base64
 	std::string expectedAuthenticationString = hash.toBase64().toStdString();
 
-	return (authenticationString == expectedAuthenticationString);
+	if (authenticationString.size() != expectedAuthenticationString.size())
+		return false;
+
+	volatile unsigned char diff = 0;
+	for (size_t i = 0; i < expectedAuthenticationString.size(); ++i)
+		diff |= static_cast<unsigned char>(authenticationString[i] ^ expectedAuthenticationString[i]);
+
+	return diff == 0;
 }
 
 std::string Utils::Crypto::GeneratePassword(size_t length)
