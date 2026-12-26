@@ -23,6 +23,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QTimer>
 
 #include "ConnectInfo.h"
+#include "SessionTable.h"
 #include "plugin-macros.generated.h"
 
 #include "ui_SettingsDialog.h"
@@ -51,5 +52,6 @@ private:
 	Ui::SettingsDialog *ui;
 	ConnectInfo *connectInfo;
 	QTimer *sessionTableTimer;
+	std::unique_ptr<SessionTable> sessionTable;
 	bool passwordManuallyEdited;
 };

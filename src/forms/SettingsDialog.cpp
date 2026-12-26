@@ -19,7 +19,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <QMessageBox>
 #include <QDateTime>
-#include <QTime>
 #include <obs-module.h>
 #include <obs.hpp>
 
@@ -45,6 +44,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
 	  passwordManuallyEdited(false)
 {
 	ui->setupUi(this);
+	sessionTable = std::make_unique<SessionTable>(ui->websocketSessionTable);
 	ui->websocketSessionTable->horizontalHeader()->resizeSection(3, 100); // Resize Session Table column widths
 	ui->websocketSessionTable->horizontalHeader()->resizeSection(4, 100);
 
@@ -230,54 +230,12 @@ void SettingsDialog::FillSessionTable()
 		return;
 	}
 
-	auto webSocketSessions = webSocketServer->GetWebSocketSessions();
-	size_t rowCount = webSocketSessions.size();
-
-	// Manually setting the pixmap size *might* break with highdpi. Not sure though
-	QIcon checkIcon = style()->standardIcon(QStyle::SP_DialogOkButton);
-	QPixmap checkIconPixmap = checkIcon.pixmap(QSize(25, 25));
-	QIcon crossIcon = style()->standardIcon(QStyle::SP_DialogCancelButton);
-	QPixmap crossIconPixmap = crossIcon.pixmap(QSize(25, 25));
-
-	// Todo: Make a util for translations so that we don't need to import a bunch of obs libraries in order to use them.
-	QString kickButtonText = obs_module_text("OBSWebSocket.SessionTable.KickButtonText");
-
-	ui->websocketSessionTable->setRowCount(rowCount);
-	size_t i = 0;
-	for (auto session : webSocketSessions) {
-		QTableWidgetItem *addressItem = new QTableWidgetItem(QString::fromStdString(session.remoteAddress));
-		ui->websocketSessionTable->setItem(i, 0, addressItem);
-
-		uint64_t sessionDuration = QDateTime::currentSecsSinceEpoch() - session.connectedAt;
-		QTableWidgetItem *durationItem = new QTableWidgetItem(QTime(0, 0, sessionDuration).toString("hh:mm:ss"));
-		ui->websocketSessionTable->setItem(i, 1, durationItem);
-
-		QTableWidgetItem *statsItem =
-			new QTableWidgetItem(QString("%1/%2").arg(session.incomingMessages).arg(session.outgoingMessages));
-		ui->websocketSessionTable->setItem(i, 2, statsItem);
-
-		QLabel *identifiedLabel = new QLabel();
-		identifiedLabel->setAlignment(Qt::AlignCenter);
-		if (session.isIdentified) {
-			identifiedLabel->setPixmap(checkIconPixmap);
-		} else {
-			identifiedLabel->setPixmap(crossIconPixmap);
-		}
-		ui->websocketSessionTable->setCellWidget(i, 3, identifiedLabel);
-
-		QPushButton *invalidateButton = new QPushButton(kickButtonText, this);
-		QWidget *invalidateButtonWidget = new QWidget();
-		QHBoxLayout *invalidateButtonLayout = new QHBoxLayout(invalidateButtonWidget);
-		invalidateButtonLayout->addWidget(invalidateButton);
-		invalidateButtonLayout->setAlignment(Qt::AlignCenter);
-		invalidateButtonLayout->setContentsMargins(0, 0, 0, 0);
-		invalidateButtonWidget->setLayout(invalidateButtonLayout);
-		ui->websocketSessionTable->setCellWidget(i, 4, invalidateButtonWidget);
-		connect(invalidateButton, &QPushButton::clicked,
-			[webSocketServer, session]() { webSocketServer->InvalidateSession(session.hdl); });
-
-		i++;
-	}
+	sessionTable->Refresh(webSocketServer->GetWebSocketSessions(), QDateTime::currentSecsSinceEpoch(),
+			      obs_module_text("OBSWebSocket.SessionTable.KickButtonText"),
+			      [](websocketpp::connection_hdl handle) {
+				      if (auto server = GetWebSocketServer())
+					      server->InvalidateSession(handle);
+			      });
 }
 
 void SettingsDialog::EnableAuthenticationCheckBoxChanged()
